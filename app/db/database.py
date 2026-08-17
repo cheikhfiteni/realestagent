@@ -1,4 +1,5 @@
 import hashlib
+import asyncio
 from app.models.models import engine, Listing, Job, JobTemplate, JobListingScore, User, job_access
 from sqlalchemy.orm import sessionmaker, Session
 from app.config import DATABASE_URL, NO_IMAGE_URL
@@ -27,6 +28,25 @@ AsyncSessionLocal = sessionmaker(
     class_=AsyncSession, 
     expire_on_commit=False
 )
+
+# A single event loop for the Celery worker process so that the async
+# database connection pool can be reused across tasks.
+_celery_loop = None
+
+def run_async(coro):
+    global _celery_loop
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("run_async must be called from a synchronous context")
+
+    if _celery_loop is None or _celery_loop.is_closed():
+        _celery_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(_celery_loop)
+
+    return _celery_loop.run_until_complete(coro)
 
 # Sync context manager (keep this)
 @contextmanager
